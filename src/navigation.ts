@@ -42,6 +42,7 @@
  *   pushState: (state, title, url) => hostRouter.push(url),
  *   replaceState: (state, title, url) => hostRouter.replace(url),
  *   onPopState: callback => hostRouter.subscribe(callback),
+ *   go: delta => hostRouter.go(delta), // optional
  * });
  * ```
  */

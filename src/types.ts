@@ -291,6 +291,17 @@ export type RouterConfigurations = {
    */
   link?: LinkOptions;
   /**
+   * Whether Back/Forward between two URLs with the same path (only the query
+   * string or the hash differs) refreshes the page like any other navigation:
+   * scroll to top and, with `forceRefresh`, a remount.
+   *
+   * Set it to `false` to re-render the page in place: its component keeps its
+   * state, and the router does not scroll.
+   *
+   * @default true
+   */
+  refreshSamePathOnBackForward?: boolean;
+  /**
    * Prefetch the module when user hover the link
    * This is the global configuration for the prefetch
    *
@@ -430,6 +441,46 @@ export const NavigationMode = {
 export type NavigationMode =
   (typeof NavigationMode)[keyof typeof NavigationMode];
 
+/**
+ * Options of `router.goTo` and `navigateTo`
+ */
+export type NavigateOptions = {
+  /**
+   * Replace the current history entry instead of adding a new one
+   *
+   * @default false
+   */
+  replace?: boolean;
+};
+
+/**
+ * What a navigation guard receives.
+ * Both URLs are what the address bar shows: base path, locale code, query
+ * string and hash included, origin excluded.
+ */
+export type NavigationGuardInput = {
+  /**
+   * The URL about to be opened
+   */
+  to: string;
+  /**
+   * The URL being left
+   */
+  from: string;
+  /**
+   * How the navigation started. Back/Forward is `swinging`
+   */
+  mode: NavigationMode;
+};
+
+/**
+ * Navigation guard, see `onBeforeNavigate`.
+ * `false`, or a promise of `false`, cancels the navigation.
+ */
+export type NavigationGuard = (
+  navigation: NavigationGuardInput,
+) => boolean | void | Promise<boolean | void>;
+
 export type LinkProps = AnchorHTMLAttributes<HTMLAnchorElement> & {
   /**
    * Link Path
@@ -445,6 +496,12 @@ export type LinkProps = AnchorHTMLAttributes<HTMLAnchorElement> & {
    * @default false
    */
   silent?: boolean;
+  /**
+   * Replace the current history entry instead of adding a new one
+   *
+   * @default false
+   */
+  replace?: boolean;
   /**
    * Alias to `to` prop
    */

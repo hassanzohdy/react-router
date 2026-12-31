@@ -265,6 +265,41 @@ describe("<Link> — click interception", () => {
     goToSpy.mockRestore();
   });
 
+  it("does nothing when the user's onClick prevents the default", () => {
+    const goToSpy = vi.spyOn(router, "goTo").mockImplementation(() => {});
+    const silentSpy = vi
+      .spyOn(router, "silentNavigation")
+      .mockImplementation(() => {});
+    const { container } = render(
+      <>
+        <Link to="/about" onClick={e => e.preventDefault()}>
+          x
+        </Link>
+        <Link to="/about" silent onClick={e => e.preventDefault()}>
+          y
+        </Link>
+      </>,
+    );
+    container.querySelectorAll("a").forEach(a => fireEvent.click(a));
+    expect(goToSpy).not.toHaveBeenCalled();
+    expect(silentSpy).not.toHaveBeenCalled();
+  });
+
+  it("replaces the history entry when replace is set, without leaking the prop", () => {
+    const goToSpy = vi.spyOn(router, "goTo").mockImplementation(() => {});
+    const { container } = render(
+      <Link to="/about" replace>
+        x
+      </Link>,
+    );
+    const a = container.querySelector("a")!;
+    expect(a.hasAttribute("replace")).toBe(false);
+    fireEvent.click(a);
+    expect(goToSpy).toHaveBeenCalledWith("/about", undefined, {
+      replace: true,
+    });
+  });
+
   it("calls router.silentNavigation when silent is true", () => {
     const silentSpy = vi
       .spyOn(router, "silentNavigation")

@@ -121,7 +121,7 @@ One wrapper handles every navigation type. Middleware, lazy-loading, and not-fou
 ## Where to go next
 
 - **[Routes](../routes/)** — `router.add`, route shapes, dynamic segments
-- **[Navigation](../navigation/)** — `Link`, `navigateTo`, `navigateBack`, `silentNavigation`
+- **[Navigation](../navigation/)** — `Link`, `navigateTo`, `navigateBack`, `silentNavigation`, history replace, `onBeforeNavigate` guards for unsaved changes
 - **[Params](../params/)** — URL params, query-string integration
 - **[Lazy loading](../lazy-loading/)** — `setApps`, app/module loader pairs, prefetch
 - **[Localization](../localization/)** — locale-prefixed URLs, `changeLocaleCode`

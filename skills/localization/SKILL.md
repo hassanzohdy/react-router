@@ -70,10 +70,12 @@ changeLocaleCode("fr", "hard");   // hard: window.location.href = …
 1. `router.setCurrentLocaleCode(localeCode)`
 2. Fires `localeCodeChanging` (new, old)
 3. Refreshes the active route's `key` so the page remounts
-4. Calls `router.goTo(...)` with the new locale-prefixed URL, mode `changeLocaleCode`
+4. Calls `router.goTo(...)` with the new locale-prefixed URL (query string and hash preserved), mode `changeLocaleCode`
 5. Fires `localeChanged` (new, old)
 
 Listen for `localeChanged` to re-fetch locale-dependent data (translations, dates, currency).
+
+When `onBeforeNavigate` guards exist, they are asked before step 1 in both modes; a refusal leaves the locale unchanged.
 
 ### Hard
 

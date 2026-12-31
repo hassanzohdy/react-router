@@ -242,10 +242,11 @@ import { Link } from "@mongez/react-router";
 | `app` | Override the current app prefix. |
 | `newTab` | Sets `target="_blank"` and `rel="noopener noreferrer"`. |
 | `silent` | Click triggers `router.silentNavigation(path)` — URL updates, no render. |
+| `replace` | Click replaces the current history entry instead of adding one. |
 | `prefetch` | Prefetch the lazy module on mouseover (default from `config.prefetch`, which is `true`). |
 | `component` | Render-as; default `"a"` or `config.link.component`. |
 
-Click interception only fires when the resolved path starts with `/`, no modifier key is held (Ctrl / Meta / Shift / Alt), it isn't a middle-click, and `target` is not `_blank`. So Ctrl+Click / Cmd+Click still opens in a new tab as expected.
+Click interception only fires when the resolved path starts with `/`, no modifier key is held (Ctrl / Meta / Shift / Alt), it isn't a middle-click, and `target` is not `_blank`. So Ctrl+Click / Cmd+Click still opens in a new tab as expected. When your own `onClick` calls `event.preventDefault()`, the link does nothing more.
 
 ### Imperative helpers
 
@@ -279,6 +280,55 @@ function authMiddleware({ route }: MiddlewareProps) {
 
 > `navigateBack()` is **not** `history.back()`. It calls `navigateTo(router.getPreviousRoute())`, which pushes a new history entry. Browser back/forward buttons fire `popstate` and run with `NavigationMode.swinging`.
 
+Pass `{ replace: true }` to replace the current history entry instead of adding one, so Back skips the page being left. The new page renders the same way:
+
+```ts
+navigateTo("/dashboard", undefined, undefined, { replace: true });
+router.goTo("/dashboard", undefined, { replace: true }); // full path, no app or locale prefix added
+```
+
+By default Back/Forward refreshes the page even when only the query string or the hash changed: it scrolls to top and, with `forceRefresh`, remounts the page. Set `refreshSamePathOnBackForward: false` to re-render the same path in place instead: the component keeps its state, reads the new query string, and the router does not scroll.
+
+```ts
+setRouterConfigurations({ refreshSamePathOnBackForward: false });
+```
+
+### Navigation guards
+
+`onBeforeNavigate(callback)` asks before the user leaves a page, for example one with unsaved changes. It returns the unsubscribe function.
+
+```tsx
+import { onBeforeNavigate } from "@mongez/react-router";
+import { useEffect } from "react";
+
+function useUnsavedChangesGuard(isDirty: boolean) {
+  useEffect(() => {
+    if (!isDirty) return;
+
+    return onBeforeNavigate(({ to, from, mode }) => {
+      return confirmDialog("Leave without saving?"); // boolean or Promise<boolean>
+    });
+  }, [isDirty]);
+}
+```
+
+- Returning `false`, or a promise of `false`, cancels the navigation. Any other answer lets it continue.
+- `to` and `from` are the URLs as the address bar shows them: base path, locale code, query string and hash included. `mode` is the navigation mode; Back/Forward is `"swinging"`.
+- It covers `router.goTo`, `navigateTo`, `navigateBack`, `<Link>`, silent navigation, `changeLocaleCode` and the browser's Back/Forward. Changes of only the query string or the hash count too; compare `to` with `from` to let them through. `queryString.update()` and `refresh()` stay on the page and are not asked.
+- Guards run in registration order and stop at the first refusal. A newer navigation replaces one that still waits for an async answer.
+- A guard that throws cancels the navigation: the error is rethrown to the caller, or logged for Back/Forward and async guards.
+- A redirect from a route middleware, or to the not-found path, continues a navigation that was already allowed and is not asked again.
+
+**Register the guard only while there is something to protect**, as above. For Back/Forward the browser has already moved when the router hears about it, so with a guard registered the router pushes the current URL back, asks, and then moves to the target. That drops the entries ahead in the history. Without guards nothing changes. If your code changes the URL through `window.history` directly, the router cannot know it; use `silentNavigation` or `queryString.update` so the right URL is restored.
+
+**Closing the tab, reloading or leaving for another site** cannot go through a guard. Use the browser's `beforeunload` event for those. The browser shows its own dialog there; its text and look cannot be customized:
+
+```ts
+window.addEventListener("beforeunload", event => {
+  if (isDirty) event.preventDefault();
+});
+```
+
 ### State readers
 
 ```ts
@@ -301,6 +351,7 @@ setHistory({
   pushState: (state, title, url) => host.push(url),
   replaceState: (state, title, url) => host.replace(url),
   onPopState: callback => host.subscribe(callback), // returns an unsubscribe fn
+  go: delta => host.go(delta), // optional, used by navigation guards on Back/Forward
 });
 
 resetHistory(); // back to window.history
@@ -312,7 +363,7 @@ resetHistory(); // back to window.history
 | `getHistory` | `() => RouterHistory` | Read the current implementation. |
 | `resetHistory` | `() => void` | Restore `browserHistory`. |
 | `browserHistory` | `RouterHistory` | The default — plain `window.history` + a `popstate` listener. |
-| `RouterHistory` | type | `pushState` / `replaceState` / `onPopState`. |
+| `RouterHistory` | type | `pushState` / `replaceState` / `onPopState`, and an optional `go`. Without `go`, an allowed Back/Forward pushes its target. |
 
 This subpath imports nothing else in the package, so it pulls in neither the router singleton, the matcher, the renderer, nor React. Everything else — `<Link>`, `navigateTo`, `router` — stays on the root entry, which reaches `router.tsx` and therefore does pull the matcher and renderer in.
 
@@ -350,7 +401,7 @@ queryString.toQueryString({ a: 1, b: [2, 3], nested: { x: 1 } });
 
 Parsing never throws on bad input: malformed percent-encoding (`?a=%`, `?a=%ZZ`) keeps the raw text, and mixed shapes under one key (`a=x&a[]=y`) give `{ a: ["x", "y"] }` (a scalar before `key[]` joins the array; otherwise the later shape wins).
 
-Numeric-looking values come back as `number`s. Arrays use `key[]=v1&key[]=v2`. Nested objects use `key[subkey]=v` (composable: `a[b][c]=v`).
+Number conversion: a value becomes a `number` only when the number writes back as exactly the same text: `page=2` gives `2`, while `007`, `1.50`, `1e3` and long ids stay strings. Wrap a value with `String(value)` when your code always needs text. Arrays use `key[]=v1&key[]=v2`. Nested objects use `key[subkey]=v` (composable: `a[b][c]=v`).
 
 > `queryString.update(...)` **replaces** the entire query string, not merges. Pass the full object you want represented.
 

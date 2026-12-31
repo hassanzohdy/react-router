@@ -37,7 +37,7 @@ Use this path for most work:
 ## Topics
 
 - [Routes](routes/) — route registration, groups, layouts, middleware, and 404s.
-- [Navigation](navigation/) — `Link`, imperative navigation, refresh, and prefetching.
+- [Navigation](navigation/) — `Link`, imperative navigation, unsaved-changes guards, refresh, and prefetching.
 - [Params](params/) — dynamic segments, URL matching, and query strings.
 - [Lazy loading](lazy-loading/) — app/module manifests, loaders, and chunk recovery.
 - [Localization](localization/) — locale URL prefixes and language switching.

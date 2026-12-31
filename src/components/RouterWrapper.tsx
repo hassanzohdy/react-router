@@ -11,6 +11,7 @@ import {
 } from "react";
 import { getRouterConfigurations } from "../config";
 import routerEvents, { triggerEvent } from "../events";
+import { withoutNavigationGuards } from "../guards";
 import { NAVIGATING } from "../helpers";
 import router, { generateRouteKey } from "../router";
 import { type RouteOptions } from "../types";
@@ -111,10 +112,12 @@ function handleRenderingEvent(path: string) {
 function updatePage(route: RouteOptions) {
   let key: string = route.key || "";
 
-  if (
-    route.path === router.activeRoute?.path &&
-    router.isForceRefreshEnabled()
-  ) {
+  const isActiveRoute = route.path === router.activeRoute?.path;
+
+  if (isActiveRoute && router.isKeepingPage()) {
+    // same page, new query string or hash: the mounted key must not change
+    key = router.activeRouteKey ?? key;
+  } else if (isActiveRoute && router.isForceRefreshEnabled()) {
     // Generate a non-empty random key. `Math.random().toString(36)
     // .substring(7)` can yield an empty string, which would defeat
     // React's reconciler key.
@@ -127,11 +130,15 @@ function updatePage(route: RouteOptions) {
 
   if (route.middleware) {
     for (const middleware of route.middleware) {
-      const output = middleware({
-        params: router.params,
-        localeCode: currentLocale,
-        route: route,
-      });
+      // The guards already allowed this navigation, so a redirect that
+      // continues it does not ask them again.
+      const output = withoutNavigationGuards(() =>
+        middleware({
+          params: router.params,
+          localeCode: currentLocale,
+          route: route,
+        })
+      );
 
       if (output === NAVIGATING) return;
 
@@ -158,6 +165,7 @@ function updatePage(route: RouteOptions) {
   );
 
   router.activeRoute = route;
+  router.activeRouteKey = key;
 
   setState({
     Layout: route.layout || Fragment,
@@ -171,7 +179,9 @@ function updatePage(route: RouteOptions) {
 
 function notFound() {
   if (router.notFound.mode === "redirect") {
-    return navigateTo(router.notFound.path || "/404");
+    return withoutNavigationGuards(() =>
+      navigateTo(router.notFound.path || "/404")
+    );
   } else {
     const NotFoundComponent =
       router.notFound.component || (() => <h1>Not Found Page</h1>);

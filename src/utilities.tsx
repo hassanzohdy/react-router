@@ -1,12 +1,14 @@
 import concatRoute from "@mongez/concat-route";
 import { shouldAppendLocaleCodeToUrl } from "./config";
 import { triggerEvent } from "./events";
+import { guardNavigation, withoutNavigationGuards } from "./guards";
 import { NAVIGATING } from "./helpers";
 import router from "./router";
 import {
   type App,
   type ChangeLanguageReloadMode,
   ChangeLanguageReloadModeOptions,
+  type NavigateOptions,
   NavigationMode,
   type ObjectType,
   type PublicApp,
@@ -14,11 +16,13 @@ import {
 
 /**
  * Navigate to a given route
+ * Pass `{ replace: true }` to replace the current history entry
  */
 export function navigateTo(
   path: string,
   localeCode?: string,
   appName = router.getCurrentApp()?.name,
+  options?: NavigateOptions,
 ) {
   if (!localeCode && router.hasLocaleCode) {
     localeCode = router.getCurrentLocaleCode();
@@ -26,7 +30,7 @@ export function navigateTo(
 
   const appPath = router.getApp(appName!)?.path as string;
 
-  router.goTo(concatRoute(localeCode || "", appPath, path));
+  router.goTo(concatRoute(localeCode || "", appPath, path), undefined, options);
 
   return NAVIGATING;
 }
@@ -62,31 +66,43 @@ export function changeLocaleCode(
   localeCode: string,
   reloadMode: ChangeLanguageReloadMode = router.getChangeLanguageReloadMode(),
 ) {
+  // Nothing changes before the guards answer, the locale code included.
+  guardNavigation(
+    concatRoute(router.basePath, getLocalizedRoute(localeCode)) + getUrlSuffix(),
+    NavigationMode.changeLocaleCode,
+    () => switchLocaleCode(localeCode, reloadMode),
+  );
+}
+
+/**
+ * Current route under the given locale code, without the base path
+ */
+function getLocalizedRoute(localeCode: string) {
+  return concatRoute(
+    // / -> /en
+    shouldAppendLocaleCodeToUrl() ? localeCode : "",
+    router.getCurrentAppPath(), // /
+    router.getCurrentRoute(), // /
+  );
+}
+
+function getUrlSuffix() {
+  return window.location.search + window.location.hash;
+}
+
+function switchLocaleCode(
+  localeCode: string,
+  reloadMode: ChangeLanguageReloadMode,
+) {
   const currentLocaleCode = router.getCurrentLocaleCode();
 
   router.setCurrentLocaleCode(localeCode);
 
-  const currentRoute = router.getCurrentRoute();
-  const currentAppPath = router.getCurrentAppPath();
-
-  const appendLocaleCodeToUrl = shouldAppendLocaleCodeToUrl();
+  const localizedRoute = getLocalizedRoute(localeCode);
+  const suffix = getUrlSuffix();
 
   if (reloadMode === ChangeLanguageReloadModeOptions.hard) {
-    const basePath = router.basePath;
-    const queryString = window.location.search;
-    const hash = window.location.hash;
-    const fullPath =
-      concatRoute(
-        // / -> /en
-        basePath, // /
-        appendLocaleCodeToUrl ? localeCode : "",
-        currentAppPath, // /
-        currentRoute, // /
-      ) +
-      queryString +
-      hash;
-
-    window.location.href = fullPath;
+    window.location.href = concatRoute(router.basePath, localizedRoute) + suffix;
     return;
   }
 
@@ -94,10 +110,10 @@ export function changeLocaleCode(
 
   router.refreshActiveRouteKey();
 
-  if (appendLocaleCodeToUrl) {
-    router.goTo(
-      concatRoute(localeCode, currentAppPath, currentRoute),
-      NavigationMode.changeLocaleCode,
+  if (shouldAppendLocaleCodeToUrl()) {
+    // the guards were asked by `changeLocaleCode`
+    withoutNavigationGuards(() =>
+      router.goTo(localizedRoute + suffix, NavigationMode.changeLocaleCode),
     );
   } else {
     refresh();

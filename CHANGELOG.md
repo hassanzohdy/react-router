@@ -1,5 +1,30 @@
 # Changelog — @mongez/react-router
 
+## [2.9.0] — 2026-12-31
+
+### Added
+
+- **Navigation guards:** `onBeforeNavigate(({ to, from, mode }) => …)` asks before the user leaves a page and returns the unsubscribe function. Returning `false`, or a promise of `false`, cancels. It covers `router.goTo`, `navigateTo`, `navigateBack`, `<Link>`, silent navigation, `changeLocaleCode` and the browser's Back/Forward. A newer navigation replaces one that still waits for an answer, and a guard that throws cancels. Closing the tab still needs the browser's `beforeunload`.
+- **Replace navigation:** `<Link replace>`, `router.goTo(path, mode, { replace: true })` and `navigateTo(path, localeCode, appName, { replace: true })` replace the current history entry instead of adding one.
+- **`refreshSamePathOnBackForward` configuration** (default `true`, today's behavior). Set it to `false` to re-render in place when Back/Forward changes only the query string or the hash: the page keeps its state and the router does not scroll to top.
+- `RouterHistory` has an optional `go(delta)`, used to finish an allowed Back/Forward. Without it the router pushes the target.
+- New types: `NavigationGuard`, `NavigationGuardInput`, `NavigateOptions`.
+
+### Changed
+
+- **The query-string parser converts a value to a number only when the number writes back as the same text**, the same rule as `@mongez/query-string` 1.3.0. `?zip=007`, `?price=1.50`, `?n=1e3` and long ids stay strings.
+- **`<Link>` does nothing when your `onClick` calls `event.preventDefault()`.** It used to navigate anyway.
+
+### Fixed
+
+- `changeLocaleCode(code, "soft")` keeps the query string and the hash, as `"hard"` does.
+- `router.goTo` no longer rewrites the query string: `?next=https://example.com/a/../b` lost a slash and its dot segments.
+
+### Upgrading
+
+- Query values such as `007`, `1.50`, `+5` and `1e3` used to be numbers. Wrap them with `Number(value)` where your code needs the number.
+- Check `<Link onClick>` handlers that call `event.preventDefault()`: the link no longer navigates after them. Remove the call if the link should still navigate.
+
 ## [2.8.2] — 2026-11-16
 
 ### Fixed

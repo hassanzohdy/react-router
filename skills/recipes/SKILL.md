@@ -1,7 +1,7 @@
 ---
 name: mongez-react-router-recipes
 description: |
-  End-to-end recipes composing multiple @mongez/react-router features: auth guards, return-to redirects, language switchers, analytics, scroll restoration, loading bars, URL-driven filters, per-route Suspense, and route-driven data with `@mongez/react-atom`.
+  End-to-end recipes composing multiple @mongez/react-router features: auth guards, return-to redirects, language switchers, analytics, scroll restoration, unsaved-changes prompts, loading bars, URL-driven filters, per-route Suspense, and route-driven data with `@mongez/react-atom`.
 ---
 
 # Recipes
@@ -112,6 +112,30 @@ routerEvents.onPageRendered((route, mode) => {
 ```
 
 The built-in `scrollToTop` option always scrolls to top on `navigating`. Disable it (`scrollToTop: false`) when you want custom logic like this.
+
+## Unsaved-changes prompt
+
+```tsx
+import { onBeforeNavigate } from "@mongez/react-router";
+import { useEffect } from "react";
+
+function useUnsavedChanges(isDirty: boolean) {
+  useEffect(() => {
+    if (!isDirty) return;
+
+    const stopAsking = onBeforeNavigate(() => window.confirm("Leave without saving?"));
+    const onUnload = (event: BeforeUnloadEvent) => event.preventDefault();
+    window.addEventListener("beforeunload", onUnload);
+
+    return () => {
+      stopAsking();
+      window.removeEventListener("beforeunload", onUnload);
+    };
+  }, [isDirty]);
+}
+```
+
+The guard covers links, `navigateTo` and Back/Forward; `beforeunload` covers closing or reloading the tab. Register both only while the form is dirty: see [Navigation guards](../navigation/#navigation-guards).
 
 ## Loading bar between navigating and page-rendered
 

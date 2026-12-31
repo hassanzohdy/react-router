@@ -39,6 +39,14 @@ export type RouterHistory = {
    * which was likewise never removed.
    */
   onPopState(callback: () => void): () => void;
+  /**
+   * Move through session history by the given number of entries, and notify
+   * the `onPopState` subscribers once the move is done.
+   *
+   * Optional. The router calls it only when a navigation guard allowed a
+   * Back/Forward move. Without it, the router pushes the target instead.
+   */
+  go?(delta: number): void;
 };
 
 /**
@@ -58,6 +66,9 @@ export const browserHistory: RouterHistory = {
     return () => {
       window.removeEventListener("popstate", callback);
     };
+  },
+  go(delta) {
+    window.history.go(delta);
   },
 };
 

@@ -27,6 +27,7 @@ import router, {
   navigateTo,
   navigateBack,
   silentNavigation,
+  onBeforeNavigate,
   refresh,
   changeLocaleCode,
   currentRoute,
@@ -62,6 +63,9 @@ import router, {
   type Module,
   type Loaders,
   type NavigationMode,
+  type NavigateOptions,
+  type NavigationGuard,
+  type NavigationGuardInput,
   type ChunkErrorHandler,
   type ChunkErrorStrategy,
   type LazyLoadingOptions,
@@ -178,6 +182,7 @@ type LinkProps = AnchorHTMLAttributes<HTMLAnchorElement> & {
   app?: string;                         // override the app prefix
   newTab?: boolean;                     // set target=_blank + rel=noopener,noreferrer
   silent?: boolean;                     // updates URL without navigating
+  replace?: boolean;                    // replaces the current history entry
   prefetch?: boolean;                   // prefetch lazy module on hover; default from config
   component?: ComponentType<any> | string;  // render-as; default "a"
 };
@@ -187,6 +192,7 @@ Behavior:
 
 - Internal paths (start with `/`) intercept clicks → `router.goTo(path)` (or `router.silentNavigation` when `silent`).
 - External URLs (anything `isUrl` matches), `mailto:`, `tel:`, and `#hash` paths render verbatim and don't intercept.
+- When your own `onClick` calls `event.preventDefault()`, the link does nothing more.
 - Modifier keys (Ctrl / Meta / Shift / Alt / middle-click) bypass interception so the browser handles them.
 - When `prefetch` is on and the path is internal, mouseover triggers `router.prefetch(path)` once (deduped via a ref).
 - The rendered `href` for internal paths is prefixed with the configured `basePath`.
@@ -194,16 +200,44 @@ Behavior:
 ## Programmatic navigation
 
 ```ts
-navigateTo(path: string, localeCode?: string, appName?: string): ReactNode;
+navigateTo(path: string, localeCode?: string, appName?: string, options?: { replace?: boolean }): ReactNode;
+router.goTo(fullPath: string, mode?: NavigationMode, options?: { replace?: boolean }): void;
 navigateBack(): ReactNode;
 silentNavigation(path: string, querySting?: string | ObjectType): void;
 refresh(): void;
 ```
 
 - `navigateTo` returns the `NAVIGATING` sentinel so it can be used as middleware return value.
+- `{ replace: true }` replaces the current history entry instead of adding one; the page renders the same way.
 - `navigateBack` navigates to `router.getPreviousRoute()` (NOT `history.back()` — it pushes a new entry).
 - `silentNavigation` replaces the URL via `history.replaceState` and updates `router.currentRoute` / `router.previousRoute`, but does NOT trigger the rendering event.
 - `refresh` temporarily flips `forceRefresh` on, refreshes the active route key, fires `"navigating"` and `"rendering"` with `mode: "refresh"`.
+
+### Back/Forward on the same path
+
+By default Back/Forward refreshes the page even when only the query string or the hash changed (scroll to top, and a remount with `forceRefresh`). `setRouterConfigurations({ refreshSamePathOnBackForward: false })` re-renders the page in place instead: it keeps its state and the router does not scroll.
+
+## Navigation guards
+
+```ts
+onBeforeNavigate(
+  callback: (navigation: { to: string; from: string; mode: NavigationMode }) => boolean | void | Promise<boolean | void>
+): () => void // unsubscribe
+```
+
+```tsx
+useEffect(() => {
+  if (!isDirty) return;
+  return onBeforeNavigate(() => confirmDialog("Leave without saving?")); // boolean or Promise<boolean>
+}, [isDirty]);
+```
+
+- `false`, or a promise of `false`, cancels; any other answer continues. Guards run in registration order and stop at the first refusal.
+- Covers `goTo`, `navigateTo`, `navigateBack`, `<Link>`, silent navigation, `changeLocaleCode` and Back/Forward (`mode: "swinging"`), including query-only and hash-only changes. Not asked: `queryString.update()`, `refresh()`, and redirects from a middleware or to the not-found path.
+- `to` / `from` are full URLs as the address bar shows them, without the origin.
+- A newer navigation supersedes a pending async guard. A throwing guard cancels: rethrown to the caller, or logged for Back/Forward and async guards.
+- Register it only while there is something to protect: with a guard, Back/Forward pushes the current URL back while asking, which drops the forward entries.
+- Tab close, reload and other sites need the browser's `beforeunload` event; its dialog cannot be customized.
 
 ## `changeLocaleCode(localeCode, reloadMode?)`
 
@@ -211,7 +245,7 @@ refresh(): void;
 changeLocaleCode(localeCode: string, reloadMode?: "soft" | "hard"): void
 ```
 
-- `"soft"` (default): fires `localeCodeChanging`, refreshes the active route key, navigates to the same route under the new locale, fires `localeChanged`. No full page reload.
+- `"soft"` (default): fires `localeCodeChanging`, refreshes the active route key, navigates to the same route under the new locale (query string and hash preserved), fires `localeChanged`. No full page reload.
 - `"hard"`: sets `window.location.href` to the locale-prefixed full URL (with query string and hash preserved). Triggers a browser navigation.
 
 ## `router.scan()`
@@ -251,7 +285,7 @@ queryString.update(params: Record<string, any> | string, reRender?: boolean): vo
 
 Default parser:
 
-- Numeric-looking values come back as numbers
+- A value becomes a number only when the number writes back as the same text: `page=2` → `2`, while `007`, `1.50`, `1e3` and long ids stay strings
 - `key[]=v1&key[]=v2` becomes `{ key: [v1, v2] }`
 - `key[sub]=v` becomes `{ key: { sub: v } }`
 - Parsing never throws on bad input: malformed percent-encoding (`?a=%`, `?a=%ZZ`) keeps the raw text, and mixed shapes under one key (`a=x&a[]=y`) give `{ a: ["x", "y"] }` (a scalar before `key[]` joins the array; otherwise the later shape wins). Same rules as `@mongez/query-string`
@@ -326,6 +360,7 @@ type RouterConfigurations = {
   notFound?: NotFoundConfigurations;
   link?: LinkOptions;                               // { component }
   prefetch?: boolean;                               // true
+  refreshSamePathOnBackForward?: boolean;           // true
 };
 ```
 

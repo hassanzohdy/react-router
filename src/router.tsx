@@ -8,8 +8,18 @@ import React from "react";
 // into its graph, which is what stopped the router being importable on
 // a server.
 import type { Root } from "react-dom/client";
-import { shouldAppendLocaleCodeToUrl } from "./config";
+import { getRouterConfigurations, shouldAppendLocaleCodeToUrl } from "./config";
 import routerEvents, { triggerEvent } from "./events";
+import {
+  getTrackedUrl,
+  guardNavigation,
+  hasNavigationGuards,
+  readUrl,
+  splitUrl,
+  supersedePendingNavigation,
+  trackUrl,
+  withoutNavigationGuards,
+} from "./guards";
 import { getHistory } from "./history";
 import matchUrl, { urlPatternMatcher } from "./matcher";
 import queryString from "./query-string";
@@ -23,6 +33,7 @@ import {
   type LazyLoadingOptions,
   type LocalizationOptions,
   type Middleware,
+  type NavigateOptions,
   NavigationMode,
   type NotFoundConfigurations,
   type ObjectType,
@@ -170,6 +181,22 @@ export class Router {
   public activeRoute: RouteOptions | null = null;
 
   /**
+   * React key the active route was last rendered with
+   */
+  public activeRouteKey?: string;
+
+  /**
+   * On while Back/Forward re-renders the current page in place
+   */
+  protected _keepingPage = false;
+
+  /**
+   * Target of a Back/Forward move the guards allowed. The next `popstate`
+   * that lands on it is not asked again.
+   */
+  protected allowedPopUrl?: string;
+
+  /**
    * A flag to determine whether to enable force refresh when navigating to same route
    */
   protected _forceRefresh = false;
@@ -220,6 +247,7 @@ export class Router {
    */
   public constructor() {
     if (typeof window !== "undefined") {
+      trackUrl();
       this.detectBrowserUrlChange();
       this.setScrollToTop("smooth");
     }
@@ -252,6 +280,8 @@ export class Router {
     if (!scrollToTop) return;
 
     this.scrollToTopEvent = routerEvents.onNavigating(() => {
+      if (this._keepingPage) return;
+
       if (scrollToTop === "smooth") {
         window.scrollTo({
           top: 0,
@@ -476,7 +506,10 @@ export class Router {
       this.autoRedirectToDefaultLocaleCode &&
       shouldAppendLocaleCodeToUrl()
     ) {
-      return changeLocaleCode(this.defaultLocaleCode, "hard");
+      // Nothing is on the page yet, so there is nothing to guard.
+      return withoutNavigationGuards(() =>
+        changeLocaleCode(this.defaultLocaleCode, "hard")
+      );
     }
 
     triggerEvent(
@@ -630,13 +663,20 @@ export class Router {
   }
 
   /**
-   * Navigate to the given path
+   * Navigate to the given path.
+   *
+   * With `{ replace: true }` the current history entry is replaced instead of
+   * adding a new one; the page renders the same way.
    */
   public goTo(
     fullPath: string,
-    navigationMode: NavigationMode = NavigationMode.navigation
+    navigationMode: NavigationMode = NavigationMode.navigation,
+    options: NavigateOptions = {}
   ) {
-    fullPath = concatRoute(this.basePath, fullPath);
+    // Only the path is normalized: a query string may hold "//" or "..".
+    const [path, suffix] = splitUrl(fullPath);
+
+    fullPath = concatRoute(this.basePath, path) + suffix;
 
     const localeCode = shouldAppendLocaleCodeToUrl()
       ? this.currentLocaleCode
@@ -651,10 +691,20 @@ export class Router {
       return;
     }
 
-    // update the current route for browser
-    getHistory().pushState(null, "", fullPath);
+    guardNavigation(fullPath, navigationMode, () => {
+      this.allowedPopUrl = undefined;
+      // A redirect out of an in-place re-render is a normal navigation.
+      this._keepingPage = false;
 
-    this.refresh(navigationMode);
+      // update the current route for browser
+      if (options.replace) {
+        getHistory().replaceState(null, "", fullPath);
+      } else {
+        getHistory().pushState(null, "", fullPath);
+      }
+
+      this.refresh(navigationMode);
+    });
   }
 
   /**
@@ -664,11 +714,79 @@ export class Router {
     // detect when the browser url changes using the popstate event.
     // The returned unsubscribe is intentionally discarded: the listener
     // lives for the lifetime of the page, exactly as before.
-    getHistory().onPopState(() => {
+    getHistory().onPopState(() => this.handlePopState());
+  }
+
+  /**
+   * Handle a Back/Forward move. The browser has already moved by now.
+   *
+   * Guards need the page being left to stay in the address bar while they
+   * decide, and the event does not say in which direction the user moved. So
+   * the current URL is pushed on top of the target, which puts the target
+   * exactly one entry behind for both directions ("*" is the current entry):
+   *
+   *   Back    [A, B*, C] -> [A*, B, C]  push B -> [A, B*]        go(-1) -> [A*, B]
+   *   Forward [A, B*, C] -> [A, B, C*]  push B -> [A, B, C, B*]  go(-1) -> [A, B, C*, B]
+   *
+   * When the guards refuse, the pushed entry is simply where the user stays.
+   */
+  protected handlePopState() {
+    const from = getTrackedUrl();
+    const to = readUrl();
+    const isAllowed = this.allowedPopUrl === to;
+
+    this.allowedPopUrl = undefined;
+
+    if (!hasNavigationGuards() || isAllowed || from === to) {
+      supersedePendingNavigation();
+      this.renderPopState(from, to);
+      return;
+    }
+
+    getHistory().pushState(null, "", from);
+
+    guardNavigation(
+      to,
+      NavigationMode.swinging,
+      () => {
+        const history = getHistory();
+
+        if (history.go) {
+          // Moves later, and comes back here through `popstate`.
+          this.allowedPopUrl = to;
+          history.go(-1);
+          return;
+        }
+
+        history.pushState(null, "", to);
+        this.renderPopState(from, to);
+      },
+      { from, logErrors: true }
+    );
+  }
+
+  /**
+   * Render the URL a Back/Forward move landed on
+   */
+  protected renderPopState(from: string, to: string) {
+    this._keepingPage =
+      getRouterConfigurations().refreshSamePathOnBackForward === false &&
+      splitUrl(from)[0] === splitUrl(to)[0];
+
+    try {
       this.parseLocation();
 
       this.refresh(NavigationMode.swinging);
-    });
+    } finally {
+      this._keepingPage = false;
+    }
+  }
+
+  /**
+   * Whether the current render must keep the mounted page
+   */
+  public isKeepingPage() {
+    return this._keepingPage;
   }
 
   /**
@@ -938,17 +1056,24 @@ export class Router {
       url += "?" + queryString.toQueryString(updateQuerySting);
     }
 
-    // update the current route for browser
-    getHistory().replaceState({}, document.title, url);
+    guardNavigation(url, NavigationMode.navigation, () => {
+      this.allowedPopUrl = undefined;
 
-    this.previousRoute = this.currentRoute;
-    this.currentRoute = route;
+      // update the current route for browser
+      getHistory().replaceState({}, document.title, url);
+      trackUrl();
+
+      this.previousRoute = this.currentRoute;
+      this.currentRoute = route;
+    });
   }
 
   /**
    * Parse location
    */
   public parseLocation() {
+    trackUrl();
+
     this.previousRoute = this.currentRoute;
     this.params = {};
     // remove the base path from the URL

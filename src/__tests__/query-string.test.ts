@@ -70,6 +70,46 @@ describe("queryString.all()", () => {
   });
 });
 
+describe("number conversion", () => {
+  it.each([
+    "007",
+    "0123",
+    "00",
+    "12345678901234567890",
+    "9007199254740993",
+    "1.50",
+    "1.0",
+    ".5",
+    "5.",
+    "1e3",
+    "0x1A",
+    "-0",
+    "+5",
+    "NaN",
+    "Infinity",
+    "-Infinity",
+  ])("keeps '%s' as text because a number would rewrite it", text => {
+    expect(queryString.parse(`v=${text}`)).toEqual({ v: text });
+  });
+
+  it.each(["0", "42", "-5", "1.5", "-0.25", "9007199254740991", "1e-7"])(
+    "converts '%s', which a number writes back unchanged",
+    text => {
+      expect(queryString.parse(`v=${text}`)).toEqual({ v: Number(text) });
+    },
+  );
+
+  it("checks the raw text, so an encoded digit stays text", () => {
+    expect(queryString.parse("v=%35")).toEqual({ v: "5" });
+  });
+
+  it("applies the same rule inside arrays and nested objects", () => {
+    expect(
+      queryString.parse("ids[]=007&ids[]=7&user[phone]=0100&user[age]=30"),
+    ).toEqual({ ids: ["007", 7], user: { phone: "0100", age: 30 } });
+  });
+});
+
 describe("queryString.parse(searchParams)", () => {
   it("accepts a leading '?'", () => {
     expect(queryString.parse("?a=1&b=2")).toEqual({ a: 1, b: 2 });

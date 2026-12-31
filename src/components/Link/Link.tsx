@@ -37,6 +37,7 @@ function InnerLink(
     to,
     app,
     silent = false,
+    replace = false,
     component: Component = linkOptions.component,
     ...props
   }: LinkProps,
@@ -81,6 +82,9 @@ function InnerLink(
   const onClick = (e: MouseEvent<HTMLAnchorElement>) => {
     baseOnClick?.(e);
 
+    // the handler took over: neither the router nor the browser navigates
+    if (e.defaultPrevented) return;
+
     if (
       props.target === "_blank" ||
       e.ctrlKey ||
@@ -98,6 +102,8 @@ function InnerLink(
 
       if (silent === true) {
         router.silentNavigation(path);
+      } else if (replace) {
+        router.goTo(path, undefined, { replace: true });
       } else {
         // navigate to the path
         router.goTo(path);

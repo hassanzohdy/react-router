@@ -1,3 +1,4 @@
+import { trackUrl } from "./guards";
 import { toObjectParser, toStringParser } from "./query-string-parsers";
 import type { ObjectType, QueryStringOptions } from "./types";
 import { refresh } from "./utilities";
@@ -54,6 +55,7 @@ const queryString = {
     }`;
 
     window.history.replaceState({}, "", url);
+    trackUrl();
 
     if (reRender) {
       refresh();

@@ -5,8 +5,15 @@ export function isUrl(value: any) {
   ).test(value);
 }
 
+/**
+ * Whether the text can become a number without losing anything: the number is
+ * finite and writes back as exactly the same text. Leading zeros, long ids,
+ * "1.50" and "1e3" therefore stay text.
+ */
 export function isNumeric(value: any) {
-  return /^[+-]?\d+(\.\d+)?([Ee][+-]?\d+)?$/g.test(String(value));
+  const number = Number(value);
+
+  return Number.isFinite(number) && String(number) === value;
 }
 
 /**

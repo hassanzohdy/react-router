@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { browserHistory } from "../history";
 import router from "../router";
 import {
   changeLocaleCode,
@@ -81,6 +82,33 @@ describe("navigateTo(...)", () => {
     const spy = vi.spyOn(router, "goTo");
     navigateTo("/customers", undefined, "admin");
     expect(spy.mock.calls[0][0]).toBe("/admin/customers");
+  });
+});
+
+describe("replace navigation", () => {
+  it("replaces the current history entry and renders like a push", () => {
+    const pushSpy = vi.spyOn(browserHistory, "pushState");
+    const replaceSpy = vi.spyOn(browserHistory, "replaceState");
+    const refreshSpy = vi.spyOn(router, "refresh");
+
+    router.goTo("/about", undefined, { replace: true });
+
+    expect(pushSpy).not.toHaveBeenCalled();
+    expect(replaceSpy).toHaveBeenCalledWith(null, "", "/about");
+    expect(refreshSpy).toHaveBeenCalledWith(NavigationMode.navigation);
+    expect(currentRoute()).toBe("/about");
+  });
+
+  it("is available from navigateTo", () => {
+    const pushSpy = vi.spyOn(browserHistory, "pushState");
+    const replaceSpy = vi.spyOn(browserHistory, "replaceState");
+
+    navigateTo("/about", undefined, undefined, { replace: true });
+    expect(replaceSpy).toHaveBeenCalledWith(null, "", "/about");
+    expect(pushSpy).not.toHaveBeenCalled();
+
+    navigateTo("/users");
+    expect(pushSpy).toHaveBeenCalledWith(null, "", "/users");
   });
 });
 
@@ -181,6 +209,25 @@ describe("changeLocaleCode(...)", () => {
     // soft mode navigates to the new locale URL
     expect(goToSpy).toHaveBeenCalled();
     goToSpy.mockRestore();
+  });
+
+  it("soft mode keeps the query string and the hash untouched", () => {
+    router.setLocaleCodes(["en", "fr"]);
+    window.history.replaceState(
+      {},
+      "",
+      "/en/about?page=2&next=https://example.com/a/../b/#top",
+    );
+    router.parseLocation();
+
+    changeLocaleCode("fr", "soft");
+
+    expect(window.location.pathname).toBe("/fr/about");
+    expect(window.location.search).toBe(
+      "?page=2&next=https://example.com/a/../b/",
+    );
+    expect(window.location.hash).toBe("#top");
+    expect(currentRoute()).toBe("/about");
   });
 
   it("hard mode sets window.location.href", () => {

@@ -8,6 +8,7 @@ import router, {
   NAVIGATING,
   navigateTo,
   navigateBack,
+  onBeforeNavigate,
   silentNavigation,
   refresh,
   currentRoute,
@@ -68,6 +69,7 @@ describe("public exports", () => {
     expect(typeof navigateBack).toBe("function");
     expect(typeof silentNavigation).toBe("function");
     expect(typeof refresh).toBe("function");
+    expect(typeof onBeforeNavigate).toBe("function");
   });
 
   it("exports the route-reading utilities", () => {
